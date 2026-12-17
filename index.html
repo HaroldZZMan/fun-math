@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webblox</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 640px; margin: 3rem auto; padding: 0 1rem; }
+  input { width: 100%; padding: .6rem; font-size: 1rem; box-sizing: border-box; }
+  button { padding: .6rem 1rem; margin-top: .5rem; }
+  li { margin: .5rem 0; } .muted { opacity: .65; font-size: .9rem; }
+</style>
+<h1>Webblox</h1>
+<p>Paste a game link or place ID:</p>
+<input id="link" placeholder="https://www.roblox.com/games/920587237/…  or  920587237">
+<button id="go">Launch</button>
+<h2>Search</h2>
+<input id="q" placeholder="Search games">
+<ul id="results"></ul>
+<p class="muted" id="note"></p>
+<script>
+// Players must run as a top-level tab (cross-origin isolation), never an iframe.
+const launch = (placeId, extra = "") => window.open(`/player.html?placeId=${placeId}${extra}`, "_blank");
+
+function parsePlaceId(s) {
+  s = s.trim();
+  if (/^\d+$/.test(s)) return s;
+  const m = s.match(/\/games\/(\d+)/) || s.match(/[?&]placeId=(\d+)/i);
+  return m && m[1];
+}
+document.getElementById("go").onclick = () => {
+  const id = parsePlaceId(document.getElementById("link").value);
+  id ? launch(id) : (document.getElementById("note").textContent = "Couldn't find a place ID in that.");
+};
+
+// Search goes through the omni-search API. That endpoint isn't CORS-open, so it must go through
+// the same Wisp/epoxy fetch bridge as the engine (window.webbloxFetch) once that's wired up.
+let t;
+document.getElementById("q").oninput = (e) => {
+  clearTimeout(t);
+  t = setTimeout(async () => {
+    const f = window.webbloxFetch ?? fetch;
+    try {
+      const sid = crypto.randomUUID();
+      const r = await f(`https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(e.target.value)}&sessionId=${sid}&pageType=all`);
+      const data = await r.json();
+      const games = (data.searchResults ?? []).flatMap((g) => g.contents ?? []).filter((c) => c.contentType === "Game");
+      const ul = document.getElementById("results"); ul.replaceChildren();
+      for (const g of games.slice(0, 15)) {
+        const li = document.createElement("li");
+        const b = document.createElement("button"); b.textContent = g.name;
+        b.onclick = () => launch(g.rootPlaceId);
+        li.append(b); ul.append(li);
+      }
+    } catch { document.getElementById("note").textContent = "Search needs the network bridge (not wired up yet). Paste a link instead."; }
+  }, 300);
+};
+</script>
